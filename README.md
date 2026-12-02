@@ -1,16 +1,13 @@
 <p align="center">
-  <img src="extension/icons/icon128.png" width="96" alt="Arctic Monkey icon"><br>
-  <img src="extension/popup/assets/wordmark.png" width="340" alt="ArcticMonkey">
+  <a name="logo"><img src="extension/icons/icon128.png" width="96" alt="Arctic Monkey icon"></a><br>
+  <a name="wordmark"><img src="extension/popup/assets/wordmark.png" width="340" alt="ArcticMonkey"></a>
 </p>
 
-Forensic watermarking for university lecture videos, and a Chrome extension that downloads
-Panopto lectures with the signed-in student's mark embedded.
+Arctic Monkey: one-click Panopto lecture downloads, straight to your computer. Each copy is
+uniquely yours. Share responsibly.
 
-Every download is personalized: a 30-bit fingerprint of the student's username (SHA-256, plus
-CRC-32 and Hamming(7,4) = 112 bits) is spread over the video as an invisible DCT-domain pattern,
-in about one 10-second piece out of six, only where the picture has texture to hide it. A leaked
-copy can be traced back to the account that downloaded it, also after a re-encode; the student is
-told so in the popup. Screen-share stretches carry no mark (documented limitation).
+Proof of concept: a Panopto downloader that embeds an invisible, per-student forensic watermark
+in every lecture it saves, so a leaked copy can be traced back to the account that downloaded it.
 
 | folder | what |
 |---|---|
