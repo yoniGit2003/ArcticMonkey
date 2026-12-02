@@ -4,7 +4,7 @@
 </p>
 
 ArcticMonkey: one-click Panopto lecture downloads, straight to your computer. Each copy is
-uniquely yours....(Share responsibly)
+uniquely yours...
 
 Proof of concept: a Panopto downloader that embeds an invisible, per-student forensic watermark
 in every lecture it saves, so a leaked copy can be traced back to the account that downloaded it.
