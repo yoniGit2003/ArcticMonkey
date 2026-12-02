@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ArcticMonkey</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div class="popup">
+  <!-- pixel frost / icicle / snow-drift frame (decoration only) -->
+  <div class="frost left"></div>
+  <div class="frost right"></div>
+  <img class="px top" src="assets/edge-top.svg" alt="">
+  <img class="px bot" src="assets/edge-bot.svg" alt="">
+
+  <div class="content">
+    <header>
+      <div class="monkey" id="monkey" title="Brr!">
+        <div class="head">
+          <img src="assets/monkey-face.png" alt="">
+          <img class="ear l" src="assets/monkey-ear-left.png" alt="">
+          <img class="ear r" src="assets/monkey-ear-right.png" alt="">
+          <img class="pom" src="assets/monkey-pompom.png" alt="">
+          <div class="glasses"><img src="assets/monkey-glasses.png" alt=""><img class="fog" src="assets/monkey-fog.png" alt=""></div>
+          <img class="flare" src="assets/monkey-nostrils.png" alt="">
+        </div>
+        <i class="puff l1"></i><i class="puff l2"></i><i class="puff l3"></i><i class="puff l4"></i><i class="puff l5"></i>
+        <i class="puff r1"></i><i class="puff r2"></i><i class="puff r3"></i><i class="puff r4"></i><i class="puff r5"></i>
+      </div>
+      <h1><img class="wordmark" src="assets/wordmark.png" alt="ArcticMonkey"><span class="sub">Panopto downloader</span></h1>
+    </header>
+
+    <div id="status" class="status hidden"></div>
+
+    <section id="actions" class="hidden">
+      <div class="label">Lecture</div>
+      <div class="card"><div id="lecture" class="lecture">—</div></div>
+      <label class="label" for="streams">Stream</label>
+      <select id="streams" disabled><option value="">loading…</option></select>
+      <div class="btnwrap"><button id="download" class="btn" disabled>Download</button></div>
+    </section>
+
+    <details class="notice">
+      <summary>Downloads can be traced back to your account</summary>
+      <p>Every file saved through this tool carries an invisible forensic watermark tied to your
+      university account. It is for your own study only. <strong>Do not share, upload or
+      redistribute it</strong>: a leaked copy can be traced back to the account that downloaded it.</p>
+    </details>
+
+    <section class="job hidden" id="job">
+      <div class="label" id="jobs-label">Job</div>
+      <div class="jobs" id="jobs"></div>
+      <div class="jobfoot">
+        <details id="log-box"><summary>Log</summary><pre id="job-log"></pre></details>
+        <button id="dismiss" class="btn small">Dismiss</button>
+      </div>
+    </section>
+
+    <details id="debug" class="hidden">
+      <summary>Debug (dev build only)</summary>
+      <div class="dbg-rows">
+        <div><span>Username</span><span id="who">—</span></div>
+        <div><span>Found via</span><span id="who-source">—</span></div>
+        <div><span>Fingerprint</span><span id="fingerprint">—</span></div>
+      </div>
+      <label class="dbg-label">Override identifier (testing only)
+        <input id="override" type="text" placeholder="unified\jdoe  or  jdoe@tauex.tau.ac.il">
+      </label>
+      <button id="selftest" class="dbg-btn">Run ffmpeg.wasm self-test (offscreen)</button>
+      <div id="selftest-result" class="mono"></div>
+      <pre id="raw"></pre>
+    </details>
+  </div>
+</div>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

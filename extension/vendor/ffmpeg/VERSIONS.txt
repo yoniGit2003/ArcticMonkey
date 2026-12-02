@@ -1,0 +1,3 @@
+@ffmpeg/ffmpeg 0.12.10 (dist/esm)
+@ffmpeg/core 0.12.6 (dist/esm, single-threaded)
+Copied by tools/ffmpeg-vendor/copy.mjs. Do not edit by hand.

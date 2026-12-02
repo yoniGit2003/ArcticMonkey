@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Arctic Monkey - University Lecture Downloader",
+  "version": "0.4.0",
+  "description": "Official university downloader for Panopto lectures. Every download is personalized to your account with an invisible forensic watermark and must not be redistributed.",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "storage", "offscreen", "downloads", "unlimitedStorage"],
+  "host_permissions": [
+    "https://*.panopto.com/*",
+    "https://*.panopto.eu/*",
+    "https://d2hpwsdp0ihr0w.cloudfront.net/*"
+  ],
+  "optional_host_permissions": [
+    "https://*.cloudfront.net/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "ArcticMonkey",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.panopto.com/Panopto/Pages/Viewer.aspx*",
+        "https://*.panopto.eu/Panopto/Pages/Viewer.aspx*",
+        "https://*.panopto.com/Panopto/Pages/Embed.aspx*",
+        "https://*.panopto.eu/Panopto/Pages/Embed.aspx*"
+      ],
+      "js": ["content/viewer.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

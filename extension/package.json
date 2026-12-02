@@ -1,0 +1,7 @@
+{
+  "name": "arcticmonkey-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome MV3 extension: watermarked Panopto downloads. `type: module` lets Node run lib/*.js as ES modules for the match tests; Chrome ignores this file."
+}

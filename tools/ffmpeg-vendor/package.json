@@ -1,0 +1,10 @@
+{
+  "name": "arcticmonkey-ffmpeg-vendor",
+  "private": true,
+  "description": "Pins the ffmpeg.wasm build that gets copied into extension/vendor/ffmpeg/ (run: npm install && node copy.mjs). Kept out of extension/ so Chrome never sees node_modules.",
+  "dependencies": {
+    "@ffmpeg/ffmpeg": "0.12.10",
+    "@ffmpeg/core": "0.12.6",
+    "@ffmpeg/core-mt": "0.12.6"
+  }
+}

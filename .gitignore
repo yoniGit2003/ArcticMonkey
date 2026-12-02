@@ -1,0 +1,21 @@
+# media and renders (large, local)
+output/
+test_media/
+*.mp4
+*.panobf1
+*.yuv
+
+# rosters hold personal data (the one here is fictional, but keep the habit)
+roster*.csv
+
+# local tooling
+node_modules/
+__pycache__/
+*.pyc
+.idea/
+mono
+design-backup/
+scratchpad/
+*.log
+Thumbs.db
+.DS_Store
