@@ -3,8 +3,8 @@
   <a name="wordmark"><img src="extension/popup/assets/wordmark.png" width="340" alt="ArcticMonkey"></a>
 </p>
 
-Arctic Monkey: one-click Panopto lecture downloads, straight to your computer. Each copy is
-uniquely yours. Share responsibly.
+ArcticMonkey: one-click Panopto lecture downloads, straight to your computer. Each copy is
+uniquely yours....(Share responsibly)
 
 Proof of concept: a Panopto downloader that embeds an invisible, per-student forensic watermark
 in every lecture it saves, so a leaked copy can be traced back to the account that downloaded it.
