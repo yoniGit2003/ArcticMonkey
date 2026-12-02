@@ -1,4 +1,7 @@
-# Arctic Monkey
+<p align="center">
+  <img src="extension/icons/icon128.png" width="96" alt="Arctic Monkey icon"><br>
+  <img src="extension/popup/assets/wordmark.png" width="340" alt="ArcticMonkey">
+</p>
 
 Forensic watermarking for university lecture videos, and a Chrome extension that downloads
 Panopto lectures with the signed-in student's mark embedded.
