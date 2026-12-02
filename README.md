@@ -27,4 +27,4 @@ python core\roster_lookup.py roster.csv <fingerprint>
 python tests\test_payload_match.py && python tests\test_overlay_match.py && python tests\test_phase4_pipeline.py
 ```
 
-Test media, rendered outputs and rosters are not in the repository.
+
