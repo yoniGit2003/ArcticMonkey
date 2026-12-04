@@ -12,7 +12,8 @@ in every lecture it saves, so a leaked copy can be traced back to the account th
 | folder | what |
 |---|---|
 | `extension/` | Manifest V3 Chrome extension (ffmpeg.wasm, runs entirely in the browser). See `extension/README.md`. |
-| `core/` | Python reference implementation: audio mark (`audio_watermark.py`, the main one), video mark, detector for both (`detect.py`), roster lookup for IT (`roster_lookup.py`). |
+| `core/` | Python reference implementation: the audio mark (`audio_watermark.py`), the detector (`detect.py`), roster lookup for IT (`roster_lookup.py`), the payload study for the audio mark (`step7_payload_study.py`: fingerprint size, error correction, strength); also the old video mark's reference code. |
+| `legacy/video_mark/` | The old video mark's extension code and tests, removed from the extension (reference only). |
 | `tests/` | Python/Node tests, including bit-exact JS-vs-Python checks and end-to-end runs through the shipped wasm core. |
 | `tools/ffmpeg-vendor/` | Pins and copies the ffmpeg.wasm build into `extension/vendor/`. |
 
@@ -24,7 +25,7 @@ in every lecture it saves, so a leaked copy can be traced back to the account th
 python core\detect.py leaked.mp4
 python core\roster_lookup.py roster.csv <fingerprint>
 # tests (conda env arcticmonkey: Python 3.12 + ffmpeg, Node 18):
-python tests\test_payload_match.py && python tests\test_overlay_match.py && python tests\test_phase4_pipeline.py
+python tests\test_payload_match.py && python tests\test_audio_match.py && python tests\test_audio_pipeline.py
 ```
 
 

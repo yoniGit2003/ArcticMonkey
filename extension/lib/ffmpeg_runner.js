@@ -75,34 +75,29 @@ export class Runner {
 
 /**
  * Smoke test of exactly what the pipeline does, in whatever context calls it (the offscreen
- * document in Chrome, Node in the tests): load, writeFile a tiny synthetic yuv420p clip, encode
- * it with libx264 + the grainmerge blend used for watermarking, readFile the result, deleteFile.
+ * document in Chrome, Node in the tests): load, writeFile one second of a synthetic tone, encode
+ * it to AAC (ADTS) like the audio pieces, decode that again, readFile, deleteFile.
  * Returns a one-line report; throws with the failing step on error.
  */
 export async function selfTest(ff) {
-  const W = 64, H = 48, N = 10, frame = W * H + 2 * (W / 2) * (H / 2);
-  const raw = new Uint8Array(frame * N);
-  for (let f = 0; f < N; f++) for (let i = 0; i < W * H; i++) raw[f * frame + i] = (i % W) * 4 + f * 10;   // moving gradient
-  raw.fill(128, 0, raw.length);                                                                            // start neutral
-  for (let f = 0; f < N; f++) for (let i = 0; i < W * H; i++) raw[f * frame + i] = ((i % W) * 4 + f * 10) & 255;
-  const wm = new Uint8Array(frame).fill(128);
+  const RATE = 44100, pcm = new Int16Array(RATE * 2);
+  for (let i = 0; i < RATE; i++) pcm[2 * i] = pcm[2 * i + 1] = Math.round(8000 * Math.sin(2 * Math.PI * 440 * i / RATE));
   let step = "writeFile";
   try {
-    await ff.writeFile("st.yuv", raw);
-    await ff.writeFile("st_wm.yuv", wm);
-    step = "exec";
+    await ff.writeFile("st.pcm", new Uint8Array(pcm.buffer));
+    step = "exec (encode)";
     const t0 = Date.now();
-    await ff.exec(["-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", `${W}x${H}`, "-r", "5", "-i", "st.yuv",
-                   "-stream_loop", "-1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", `${W}x${H}`, "-i", "st_wm.yuv",
-                   "-filter_complex", "[0:v]format=yuv420p[v];[v][1:v]blend=all_mode=grainmerge:shortest=1[out]",
-                   "-map", "[out]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "st.mp4"]);
+    await ff.exec(["-loglevel", "error", "-f", "s16le", "-ar", String(RATE), "-ac", "2", "-i", "st.pcm", "-c:a", "aac", "-b:a", "128k", "-f", "adts", "st.aac"]);
+    step = "exec (decode)";
+    await ff.exec(["-loglevel", "error", "-i", "st.aac", "-c:a", "pcm_s16le", "-f", "s16le", "st_out.pcm"]);
     const ms = Date.now() - t0;
     step = "readFile";
-    const out = await ff.readFile("st.mp4");
+    const aac = await ff.readFile("st.aac"), out = await ff.readFile("st_out.pcm");
     step = "deleteFile";
-    for (const f of ["st.yuv", "st_wm.yuv", "st.mp4"]) await ff.deleteFile(f);
-    if (!(out instanceof Uint8Array) || out.length < 200 || String.fromCharCode(...out.subarray(4, 8)) !== "ftyp") throw new Error("output is not an MP4");
-    return `ffmpeg.wasm OK: ${N} frames ${W}x${H} encoded with grainmerge in ${ms} ms, ${out.length} bytes`;
+    for (const f of ["st.pcm", "st.aac", "st_out.pcm"]) await ff.deleteFile(f);
+    if (!(aac instanceof Uint8Array) || aac[0] !== 0xff || (aac[1] & 0xf0) !== 0xf0) throw new Error("encoder output is not AAC (ADTS)");
+    if (out.length < pcm.byteLength) throw new Error(`decoded ${out.length} bytes, expected at least ${pcm.byteLength}`);
+    return `ffmpeg.wasm OK: 1 s of audio encoded to AAC and decoded again in ${ms} ms (${aac.length} bytes)`;
   } catch (e) {
     throw new Error(`self-test failed at ${step}: ${e && e.message || e}`);
   }

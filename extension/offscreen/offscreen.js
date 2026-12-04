@@ -35,10 +35,8 @@ let logLines = [];                // the running job's log
 const send = (msg) => chrome.runtime.sendMessage({ target: "background", ...msg }).catch(() => {});
 const ask = (msg) => chrome.runtime.sendMessage({ target: "background", ...msg }).catch(() => null);
 // One bar for the whole job: each stage reports 0..1 of itself and is mapped into its share of the
-// total. With the video mark on, the download is ~5 % of the time; with the audio mark alone the
-// processing takes about as long as the download.
-const SPLIT = WATERMARK.video ? 0.05 : 0.5;
-const STAGES = { download: [0, SPLIT], watermark: [SPLIT, 1 - SPLIT], done: [0, 1] };
+// total (the audio processing takes about as long as the download).
+const STAGES = { download: [0, 0.5], watermark: [0.5, 0.5], done: [0, 1] };
 let stageBase = 0, stageSpan = 1;
 function setStage(name) { [stageBase, stageSpan] = STAGES[name]; }
 let lastProgressAt = 0;
@@ -288,7 +286,7 @@ async function downloadDirect(url, writable) {
 
 // ---------- stage 2: the watermark ----------
 // Stage 1 (download) wrote the source MP4 to OPFS; this reads it by byte ranges, marks the audio
-// (and, if switched on, every Nth ~10 s video piece) and writes the result to a second OPFS file.
+// and writes the result (video copied) to a second OPFS file.
 async function watermarkStage(srcFile, fp, writable) {
   const cores = navigator.hardwareConcurrency || 2;
   const k = Math.max(1, Math.min(WATERMARK.maxWorkers, WATERMARK.workers || cores));
