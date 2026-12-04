@@ -2,12 +2,15 @@
 // The watermark pipeline over a source MP4 (podcast download or the phase-3 HLS remux):
 //
 //   1. read the moov (front or back of the file) -> sample tables
-//   2. cut the video at keyframes into ~chunkSeconds pieces; every everyNth piece is "marked"
-//   3. copied pieces:  JS writes moof+mdat straight from the source bytes (video and audio)
-//      marked pieces:  JS builds a 0-based video-only fMP4 piece -> ffmpeg samples a few gray
-//                      frames (masking) -> overlay -> ffmpeg re-encodes with grainmerge ->
-//                      fragments are rebased into the source timeline; audio copied by JS
-//   4. output = init (source video entry #1, encoder entry #2, audio entry) + fragments in order
+//   2. cut the video at keyframes into ~chunkSeconds pieces
+//   3. AUDIO MARK (the main one, on by default): the AAC track is decoded, watermarked and
+//      encoded again in 95 s pieces on the worker pool (lib/audio_pipeline.js); the video is
+//      copied: JS writes moof+mdat straight from the source bytes.
+//   4. VIDEO MARK (off by default, `video: true`): every everyNth piece is "marked":
+//      JS builds a 0-based video-only fMP4 piece -> ffmpeg samples a few gray frames (masking)
+//      -> overlay -> ffmpeg re-encodes with grainmerge -> fragments are rebased into the
+//      source timeline.
+//   5. output = init (source video entry #1, [encoder entry #2,] audio entry) + fragments in order
 //
 // Runs in the extension (offscreen document, ffmpeg.wasm Runner, OPFS file) and in Node for the
 // tests (same wasm core, file on disk). `ff` must provide async writeFile/readFile/deleteFile/exec.
@@ -15,15 +18,19 @@
 import { parseMoov, buildInit, buildFragment, rewriteMoofs, readMoof, videoSampleEntries, moovBox, listBoxes, concat, sampleDuration } from "./mp4.js";
 import { makeWatermarkImage, overlayToYuv420 } from "./embedder.js";
 import { strengthMap } from "./masking.js";
+import { AudioMarker, readSamples } from "./audio_pipeline.js";
+import { slotSigns } from "./audiomark.js";
+import { makePayload } from "./payload.js";
 
-// Every everyNth piece is a candidate: its mode is measured (lib/masking.js) and it is re-encoded
+// VIDEO MARK (when on). Every everyNth piece is a candidate: its mode is measured (lib/masking.js) and it is re-encoded
 // with the mark only in camera mode with textured tiles. Composite pieces (screen share + inset)
 // are copied unmarked: the eye test showed grain in the small, smoothed inset even at alpha 10, and
-// the slides cannot hide a mark at all. Known limitation; an audio watermark is future work.
+// the slides cannot hide a mark at all. That is why the audio mark is the main one.
 // minTiles: a camera piece with fewer textured tiles than this does not read on its own (measured:
 // 7-12 % of tiles -> the detector's 8 s window fails, 17 % and up reads), so it is copied instead of
 // paying an encode for a mark nobody can recover.
-export const DEFAULTS = { key: 1234, alpha: 30, floor: 0.0, ref: 4.0, everyNth: 6, chunkSeconds: 10, preset: "ultrafast", crf: 18, minTiles: 0.15 };
+export const DEFAULTS = { key: 1234, audio: true, audioDepth: 1.0, audioBitrate: 128, video: false, videoFallback: true,
+                          alpha: 30, floor: 0.0, ref: 4.0, everyNth: 6, chunkSeconds: 10, preset: "ultrafast", crf: 18, minTiles: 0.15 };
 
 /** seconds -> m:ss or h:mm:ss */
 export function fmtTime(sec) {
@@ -53,11 +60,21 @@ export function stretches(cands, total) {
 const fmtRanges = (r) => r.map(([a, b]) => `${fmtTime(a)}-${fmtTime(b)}`).join(", ");
 
 /** Round-robin pool over several ffmpeg instances (each a worker in Chrome): run(fn) waits for a free one. */
+const RESTART_AFTER = 50;
 class Pool {
   constructor(ffs) { this.free = [...ffs]; this.waiters = []; this.size = ffs.length; }
   acquire() { return this.free.length ? Promise.resolve(this.free.pop()) : new Promise((res) => this.waiters.push(res)); }
   release(ff) { const w = this.waiters.shift(); if (w) w(ff); else this.free.push(ff); }
-  async run(fn) { const ff = await this.acquire(); try { return await fn(ff); } finally { this.release(ff); } }
+  // The ffmpeg.wasm core does not give all memory back after an exec and dies with "memory access
+  // out of bounds" after about 150 of them (measured: decode-only and encode-only loops both).
+  // A worker that has done RESTART_AFTER execs is therefore started afresh before its next job.
+  async run(fn) {
+    const ff = await this.acquire();
+    try {
+      if (ff.restart && ff.execs >= RESTART_AFTER) await ff.restart();
+      return await fn(ff);
+    } finally { this.release(ff); }
+  }
 }
 
 /** Find and read the moov box of a source. source: { size, slice(start, end) -> Promise<Uint8Array> } */
@@ -100,16 +117,6 @@ function audioRange(video, audio, piece, cursor) {
   const from = a;
   while (a < audio.n && (audio.dts[a] + audio.cts[a]) / audio.timescale < end) a++;
   return { from, to: a };
-}
-
-async function readSamples(source, t, from, to) {
-  if (to <= from) return new Uint8Array(0);
-  let lo = Infinity, hi = 0;
-  for (let s = from; s < to; s++) { lo = Math.min(lo, t.offset[s]); hi = Math.max(hi, t.offset[s] + t.size[s]); }
-  const span = await source.slice(lo, hi);
-  const parts = [];
-  for (let s = from; s < to; s++) parts.push(span.subarray(t.offset[s] - lo, t.offset[s] - lo + t.size[s]));
-  return concat(parts);
 }
 
 /**
@@ -239,7 +246,26 @@ export async function watermarkSource(o) {
   const pieces = planPieces(video, p.chunkSeconds);
   const durationSec = (video.dts[video.n - 1] + sampleDuration(video, video.n - 1) - video.dts[0]) / video.timescale;
   log(`source: ${W}x${H}, ${video.n} frames, ${durationSec.toFixed(1)} s, video timescale ${video.timescale}, audio ${audio ? `${audio.n} frames @ ${audio.timescale}` : "none"}`);
-  log(`${pieces.length} pieces of ~${p.chunkSeconds} s, watermarking 1 in ${p.everyNth} (alpha ${p.alpha}, floor ${p.floor}, ${p.preset} crf ${p.crf}; composite-mode pieces are copied unmarked), ${pool.size} encoder worker(s)`);
+  log(`${pieces.length} video pieces of ~${p.chunkSeconds} s, ${pool.size} ffmpeg worker(s)`);
+
+  // ---- the audio mark: starts now (decodes and marks the first 95 s to see that the track is usable) ----
+  let marker = null, audioNote = "no audio track";
+  if (audio && !p.audio) audioNote = "off (audio copied)";
+  if (audio && p.audio) {
+    marker = new AudioMarker({ source, audio, pool, signs: slotSigns(makePayload(fp), p.key), depth: p.audioDepth, bitrate: p.audioBitrate, movie: info, log, onBlock: p.onAudioBlock });
+    const ready = await marker.ready;
+    if (ready.ok) {
+      log(`audio mark on: ${p.audioDepth} dB, ${marker.rate} Hz ${marker.channels === 1 ? "mono" : "stereo"}, ${marker.nBlocks} pieces of 95 s, AAC ${p.audioBitrate} kbit/s`);
+    } else {
+      audioNote = `NOT MARKED, copied (${ready.reason})`;
+      log(`audio mark: ${audioNote}`);
+      marker = null;
+    }
+  }
+  // The video mark: when asked for, or (videoFallback) when the audio could not be marked, so that
+  // no download leaves without any mark while the video one can still be made.
+  const useVideo = p.video || (p.videoFallback && !marker);
+  log("video mark " + (useVideo ? `on${p.video ? "" : " (fallback: the audio carries no mark)"}: 1 piece in ${p.everyNth} (alpha ${p.alpha}, floor ${p.floor}, ${p.preset} crf ${p.crf}; composite-mode pieces are copied unmarked)` : "off (video copied)"));
 
   // the 0-based video-only init that ffmpeg gets for marked pieces
   const pieceInit = buildInit({ timescale: video.timescale, duration: 0, tracks: [{ ...video, sampleEntries: [video.sampleEntry], elst: null, duration: 0 }] });
@@ -248,13 +274,13 @@ export async function watermarkSource(o) {
   // delay = (pts - dts) of the first sample in frames; x264 gives 0 / 1 / 2 (B-pyramid) for -bf 0 / 1 / 2.
   const frameDur = sampleDuration(video, 0) || 1;
   const reorderDelay = Math.min(2, Math.max(0, Math.round(video.cts[0] / frameDur)));
-  log(`source reorder delay ${reorderDelay} frame(s) -> x264 -bf ${reorderDelay}`);
+  if (useVideo) log(`source reorder delay ${reorderDelay} frame(s) -> x264 -bf ${reorderDelay}`);
   const used = parameterSetIds(video.sampleEntry);
   let spsId = 1;
   while (used.sps.includes(spsId) || used.pps.includes(spsId)) spsId++;
   if (spsId > 31) throw new Error("no free SPS id for the encoder");
   p.spsId = spsId;
-  log(`source parameter sets: SPS id ${used.sps.join(",") || "?"}, PPS id ${used.pps.join(",") || "?"} -> encoder uses id ${spsId}`);
+  if (useVideo) log(`source parameter sets: SPS id ${used.sps.join(",") || "?"}, PPS id ${used.pps.join(",") || "?"} -> encoder uses id ${spsId}`);
 
   // A piece can only be re-encoded when the encoder's frames fit the source's time slots exactly:
   // uniform frame spacing inside the piece and a keyframe whose composition offset covers the
@@ -268,7 +294,7 @@ export async function watermarkSource(o) {
   };
   const candidates = new Set();
   let skipped = 0;
-  for (let j = 0, due = false; j < pieces.length; j++) {
+  for (let j = 0, due = false; useVideo && j < pieces.length; j++) {
     if (j % p.everyNth === 0) due = true;
     if (!due) continue;
     if (encodable(j)) { candidates.add(j); due = false; }
@@ -288,11 +314,14 @@ export async function watermarkSource(o) {
 
   let seq = 1, audioCursor = 0, written = 0, marked = 0;
   const tStart = Date.now();
-  // init first: source video entry #1, encoder entry #2 (from the probe), audio entry
-  const encoderEntry = await pool.run((ff) => probeEncoderEntry(ff, ctx, pieces[0]));
+  // init first: source video entry #1, encoder entry #2 (from the probe, video mark only), audio entry
+  const encoderEntry = useVideo ? await pool.run((ff) => probeEncoderEntry(ff, ctx, pieces[0])) : null;
+  // the marked audio as a track: packet n has dts n * 1024 (see lib/audio_pipeline.js)
+  const outAudio = marker ? { ...marker.track, n: marker.nPackets, dts: Float64Array.from({ length: marker.nPackets }, (_, n) => n * 1024), cts: new Int32Array(marker.nPackets) } : audio;
   {
-    const tracks = [{ ...video, sampleEntries: [video.sampleEntry, encoderEntry] }];
-    if (audio) tracks.push({ ...audio, sampleEntries: [audio.sampleEntry] });
+    const tracks = [{ ...video, sampleEntries: encoderEntry ? [video.sampleEntry, encoderEntry] : [video.sampleEntry] }];
+    if (marker) tracks.push(marker.track);
+    else if (audio) tracks.push({ ...audio, sampleEntries: [audio.sampleEntry] });
     const init = buildInit({ timescale: info.timescale, duration: info.duration, tracks });
     await write(init); written += init.length;
   }
@@ -306,7 +335,7 @@ export async function watermarkSource(o) {
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
     scheduleAhead(i);
-    const ar = audio ? audioRange(video, audio, piece, audioCursor) : null;
+    const ar = audio ? audioRange(video, outAudio, piece, audioCursor) : null;
     if (audio) audioCursor = ar.to;
 
     let out = null;
@@ -343,7 +372,13 @@ export async function watermarkSource(o) {
       const frag = buildFragment(seq++, video, piece.from, piece.to, vbytes, 1);
       await write(frag); written += frag.length;
     }
-    if (audio && ar.to > ar.from) {
+    if (marker && ar.to > ar.from) {
+      const { sizes, data } = await marker.range(ar.from, ar.to);
+      const count = ar.to - ar.from;
+      const t = { id: outAudio.id, dts: outAudio.dts.subarray(ar.from, ar.to), cts: new Int32Array(count), size: sizes, sync: new Uint8Array(count).fill(1), n: count, lastDelta: 1024 };
+      const frag = buildFragment(seq++, t, 0, count, data, 1);
+      await write(frag); written += frag.length;
+    } else if (audio && ar.to > ar.from) {
       const abytes = await readSamples(source, audio, ar.from, ar.to);
       const frag = buildFragment(seq++, audio, ar.from, ar.to, abytes, 1);
       await write(frag); written += frag.length;
@@ -355,9 +390,16 @@ export async function watermarkSource(o) {
   const markedSec = st.marked.reduce((a, [x, y]) => a + (y - x), 0);
   // One line for IT: which stretches of the lecture a leak can be traced from.
   const flat = modes.camera - marked;
-  const summary = `${marked} of ${cands.length} checked pieces carry a mark (${modes.camera} camera mode${flat ? ` of which ${flat} too flat` : ""}, ${modes.composite} composite mode = no mark${modes.short ? `, ${modes.short} too short` : ""}${skipped ? `, ${skipped} skipped for irregular timing` : ""})` +
+  if (marker) {
+    const a = marker.stats;
+    audioNote = `marked, ${p.audioDepth} dB, whole lecture (${a.pieces} pieces, ${a.joins} joins: ${a.joins - a.moved - a.unmatched} at the boundary, ${a.moved} moved, ${a.unmatched} without matching windows)`;
+    log(`audio: ${audioNote}; decode ${(a.decodeMs / 1000).toFixed(0)} s, mark ${(a.markMs / 1000).toFixed(0)} s, encode ${(a.encodeMs / 1000).toFixed(0)} s (summed over workers)`);
+  }
+  const videoSummary = !useVideo ? "video mark: off" : `video mark: ${marked} of ${cands.length} checked pieces carry a mark (${modes.camera} camera mode${flat ? ` of which ${flat} too flat` : ""}, ${modes.composite} composite mode = no mark${modes.short ? `, ${modes.short} too short` : ""}${skipped ? `, ${skipped} skipped for irregular timing` : ""})` +
     `; traceable ${fmtTime(markedSec)} of ${fmtTime(durationSec)}` +
     (st.marked.length ? `: ${fmtRanges(st.marked)}` : "") + (st.unmarked.length ? `; unmarked: ${fmtRanges(st.unmarked)}` : "");
-  log(`done: ${pieces.length} pieces, ${summary}, avg ${(100 * markedTiles / Math.max(1, marked)).toFixed(1)}% of tiles, ${(written / 1048576).toFixed(0)} MB, ${seconds.toFixed(0)} s (waited on encoders ${encodeWall.toFixed(0)} s, ${pool.size} worker(s))`);
-  return { pieces: pieces.length, candidates: cands.length, skipped, marked, modes, stretches: st, summary, bytes: written, seconds, encodeSeconds: encodeWall, workers: pool.size, width: W, height: H, durationSec };
+  const summary = `audio mark: ${audioNote}; ${videoSummary}`;
+  log(`done: ${pieces.length} pieces, ${summary}${useVideo ? `, avg ${(100 * markedTiles / Math.max(1, marked)).toFixed(1)}% of tiles` : ""}, ${(written / 1048576).toFixed(0)} MB, ${seconds.toFixed(0)} s (${pool.size} worker(s))`);
+  return { pieces: pieces.length, candidates: cands.length, skipped, marked, modes, stretches: st, summary, bytes: written, seconds, encodeSeconds: encodeWall, workers: pool.size, width: W, height: H, durationSec,
+           audio: marker ? { marked: true, ...marker.stats } : { marked: false, note: audioNote } };
 }

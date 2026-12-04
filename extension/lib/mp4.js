@@ -41,6 +41,7 @@ function u32(n) { const b = new Uint8Array(4); dvOf(b).setUint32(0, n >>> 0, fal
 function u64(n) { const b = new Uint8Array(8); dvOf(b).setBigUint64(0, BigInt(Math.round(n)), false); return b; }
 function u16(n) { const b = new Uint8Array(2); dvOf(b).setUint16(0, n & 0xffff, false); return b; }
 function i32(n) { const b = new Uint8Array(4); dvOf(b).setInt32(0, n | 0, false); return b; }
+function i64(n) { const b = new Uint8Array(8); dvOf(b).setBigInt64(0, BigInt(Math.round(n)), false); return b; }
 function box(type, ...parts) {
   const body = concat(parts.map((p) => (typeof p === "string" ? enc.encode(p) : p)));
   return concat([u32(8 + body.length), enc.encode(type), body]);
@@ -176,6 +177,35 @@ export function buildInit({ timescale, duration, tracks }) {
   });
   const mvex = box("mvex", fullbox("mehd", 1, 0, u64(duration)), ...tracks.map((t) => fullbox("trex", 0, 0, u32(t.id), u32(1), u32(0), u32(0), u32(0))));
   return concat([ftyp, box("moov", mvhd, ...traks, mvex)]);
+}
+
+// ---------- the re-encoded audio track ----------
+/** An 'mp4a' sample entry for AAC-LC (what ffmpeg's encoder produces as ADTS, without the headers). */
+export function aacSampleEntry({ rate, channels, rateIndex, bitrate }) {
+  const asc = new Uint8Array([(2 << 3) | (rateIndex >> 1), ((rateIndex & 1) << 7) | (channels << 3)]);   // AudioSpecificConfig: LC
+  const decSpecific = concat([new Uint8Array([0x05, asc.length]), asc]);
+  const decConfig = concat([new Uint8Array([0x04, 13 + decSpecific.length, 0x40, 0x15, 0, 0, 0]), u32(bitrate), u32(bitrate), decSpecific]);
+  const slConfig = new Uint8Array([0x06, 0x01, 0x02]);
+  const es = concat([new Uint8Array([0x03, 3 + decConfig.length + slConfig.length, 0, 0, 0]), decConfig, slConfig]);
+  return box("mp4a", zeros(6), u16(1), zeros(8), u16(channels), u16(16), zeros(4), u16(rate), u16(0), fullbox("esds", 0, 0, es));
+}
+
+/**
+ * The source track's edit list with every media time moved `skip` samples later (the new track
+ * has that many extra samples in front). No edit list in the source: one that just skips them.
+ * Assumes the new track keeps the source's media timescale.
+ */
+export function shiftedElst(elst, skip, movieDuration) {
+  const entries = [];
+  if (elst) {
+    const dv = dvOf(elst), v1 = elst[8] === 1, count = dv.getUint32(12, false);
+    for (let i = 0, p = 16; i < count; i++, p += v1 ? 20 : 12) {
+      entries.push(v1 ? { dur: Number(dv.getBigUint64(p, false)), time: Number(dv.getBigInt64(p + 8, false)), rate: dv.getUint32(p + 16, false) }
+                      : { dur: dv.getUint32(p, false), time: dv.getInt32(p + 4, false), rate: dv.getUint32(p + 8, false) });
+    }
+  }
+  if (!entries.some((e) => e.time >= 0)) entries.push({ dur: movieDuration, time: 0, rate: 0x10000 });
+  return fullbox("elst", 1, 0, u32(entries.length), ...entries.map((e) => concat([u64(e.dur), i64(e.time < 0 ? -1 : e.time + skip), u32(e.rate)])));
 }
 
 // ---------- output fragments (copy path) ----------

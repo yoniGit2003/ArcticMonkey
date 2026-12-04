@@ -13,11 +13,19 @@ export class Runner {
   constructor(onLog = () => {}) {
     this.ff = new FFmpeg();
     this.logs = [];
+    this.execs = 0;
     this.ff.on("log", ({ message }) => { if (this.logs.length < 2000) this.logs.push(message); onLog(message); });
   }
 
   async load() {
     await this.ff.load({ classWorkerURL: url("worker.js"), coreURL: url("ffmpeg-core.js"), wasmURL: url("ffmpeg-core.wasm") });
+    this.execs = 0;
+  }
+
+  /** A fresh worker and core (files in its file system are lost). See Pool in lib/pipeline.js. */
+  async restart() {
+    this.ff.terminate();
+    await this.load();
   }
 
   // ---- file system (0.12 API) ----
@@ -27,6 +35,7 @@ export class Runner {
 
   async exec(args) {
     this.logs = [];
+    this.execs++;
     const ret = await this.ff.exec(args);
     if (ret !== 0) throw new Error(`ffmpeg exited with ${ret}:\n` + this.logs.filter((l) => /error|invalid|fail|not |unable/i.test(l)).slice(-12).join("\n"));
     return this.logs;

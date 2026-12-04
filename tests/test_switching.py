@@ -29,7 +29,7 @@ TAIL = 160.0                              # the last piece is a 2 s tail: too sh
 tmp = Path(tempfile.mkdtemp(prefix="am_sw_"))
 out = tmp / "switching_wm.mp4"
 
-r = subprocess.run(["node", str(ROOT / "tests" / "js" / "pipeline_cli.js"), str(SRC), str(out), str(FP), "everyNth=1"],
+r = subprocess.run(["node", str(ROOT / "tests" / "js" / "pipeline_cli.js"), str(SRC), str(out), str(FP), "everyNth=1", "video=true"],
                    capture_output=True, text=True, encoding="utf-8", errors="replace")
 if r.returncode:
     sys.exit(f"pipeline failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
@@ -69,7 +69,8 @@ def probe(path):
     return {s["codec_type"]: int(s["nb_read_frames"]) for s in json.loads(r.stdout)["streams"]}
 
 src, got = probe(SRC), probe(out)
-report(src == got, "frame counts (video, audio)", f"{got} (source {src})")
+# (the audio is re-encoded with the audio mark: the encoder's priming frame and the half-frame shift add up to 2 frames)
+report(src["video"] == got["video"] and 0 <= got["audio"] - src["audio"] <= 2, "frame counts (video, audio)", f"{got} (source {src})")
 dec = subprocess.run([FFMPEG, "-v", "error", "-i", str(out), "-f", "null", "-"], capture_output=True, text=True)
 errors = [l for l in dec.stderr.splitlines() if l.strip()]
 report(not errors, "full decode", "clean" if not errors else f"{len(errors)} messages, first: {errors[0][:120]}")

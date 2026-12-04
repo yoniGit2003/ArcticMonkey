@@ -53,7 +53,7 @@ select:focus { border-color: var(--ice3); }
 .btn:disabled { opacity: .55; cursor: default; }
 .btn.small { width: auto; display: inline-block; padding: 5px 22px 6px; font-size: 18px; margin-right: 3px; }
 
-/* ---- watermark notice: one line under Download, expands to the full text ---- */
+/* ---- watermark notice: one line above Download, expands to the full text ---- */
 .notice { margin-top: 14px; font-size: 12px; color: var(--muted); }
 .notice summary { cursor: pointer; list-style: none; padding-left: 16px; position: relative; text-shadow: 0 1px 0 #fff; }
 .notice summary::-webkit-details-marker { display: none; }

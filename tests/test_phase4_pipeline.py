@@ -41,7 +41,7 @@ def probe(path):
 
 
 t0 = time.time()
-r = run("node", ROOT / "tests" / "js" / "pipeline_cli.js", SRC, out, FP, *sys.argv[1:])
+r = run("node", ROOT / "tests" / "js" / "pipeline_cli.js", SRC, out, FP, "video=true", *sys.argv[1:])
 print(r.stdout.strip().splitlines()[-1])
 print(f"pipeline: {time.time() - t0:.0f} s total (Node + wasm)")
 
@@ -60,7 +60,8 @@ report(sv["nb_read_frames"] == gv["nb_read_frames"], "video frame count", f"{gv[
 report(abs(float(src["format"]["duration"]) - float(got["format"]["duration"])) < 0.2, "duration", f"{float(got['format']['duration']):.2f} s (source {float(src['format']['duration']):.2f})")
 report((gv["width"], gv["height"]) == (sv["width"], sv["height"]), "size", f"{gv['width']}x{gv['height']}")
 if sa:
-    report(ga is not None and sa["nb_read_frames"] == ga["nb_read_frames"], "audio frame count", f"{ga and ga['nb_read_frames']} (source {sa['nb_read_frames']})")
+    # the audio is re-encoded with the audio mark: the same frames plus the encoder's priming frame and the half-frame shift
+    report(ga is not None and 0 <= int(ga["nb_read_frames"]) - int(sa["nb_read_frames"]) <= 2, "audio frame count", f"{ga and ga['nb_read_frames']} (source {sa['nb_read_frames']})")
 dec = run(FFMPEG, "-v", "error", "-i", out, "-f", "null", "-", check=False)
 errors = [l for l in dec.stderr.splitlines() if l.strip()]
 report(not errors, "full decode", "clean" if not errors else f"{len(errors)} messages, first: {errors[0][:120]}")

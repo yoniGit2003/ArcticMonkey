@@ -146,13 +146,16 @@ Measured on real Panopto content, two kinds of lecture need two rules, chosen pe
   with irregular frame timing (a timestamp gap) cannot be re-encoded into the source's time slots
   and is copied; the check moves to the next piece. Every such decision is in the log.
 
-**Known limitation — composite stretches carry no mark.** A lecture that is screen share all
-the way through (podcast layout with the inset, or the "Computer screen only" stream) leaves the
-extension with nothing traceable; a mixed lecture is traceable in its camera stretches only, and
-the finished line says which. The eye test ruled out every strength that still survived a
-re-encode. Future work, not started: an **audio watermark** in the AAC track (identical across
-layouts, survives video re-encodes and resizes), which would also cover the screen-only stream.
-Until then, IT should read the "traceable" ranges in the job log before relying on a trace.
+**The audio mark is the main mark (phase 6).** The video mark cannot be hidden in screen-share
+stretches, so it is now off by default (`WATERMARK.video`, code kept). Instead the AAC track of
+every download is decoded, watermarked at 1 dB (`lib/audiomark.js`, bit-exact with
+`core/audio_watermark.py`) and encoded again, in 95 s pieces on the worker pool
+(`lib/audio_pipeline.js`); the video is copied byte for byte. The mark is in the whole lecture
+whatever the picture shows and survives AAC/MP3 down to 64 kbit/s, resampling, mono, volume
+changes and cutting the start or keeping only a middle part (`output/audio6a/results.txt`).
+If a lecture's audio cannot be marked (no audio track, not AAC-LC mono/stereo, irregular
+frames) the audio is copied and, with `WATERMARK.videoFallback`, the video mark is used instead;
+the job log says which.
 
 Speed (`tests/js` measurements, single-threaded wasm): x264 `ultrafast` ≈ 13–19 fps at 720p and
 is the only preset that is not ≥ 2× slower; the lever is the worker pool (`WATERMARK.workers`),
@@ -161,6 +164,8 @@ which scales linearly with CPU cores.
 continuous video. Phase 4 re-encodes every Nth group with the watermark overlay instead of copying it.
 | `lib/prng.js` | xoshiro128** seeded by splitmix32; stream 0 = ±1 pattern, stream 1 = owner shuffle. Mirrors `core/prng.py`. |
 | `lib/dct8.js` | 8×8 orthonormal IDCT as fixed-order multiply-adds with shared literal constants. Mirrors `core/dct8.py`. |
+| `lib/audiomark.js` | The audio embedder: blocks of 95 s, noise floor measured per block (no whole-file pass), own FFT/log/exp so the samples equal Python's exactly. |
+| `lib/audio_pipeline.js` | Audio in pieces: decode (fMP4 slice, 1 frame pre-roll) → mark → AAC encode with 12/6 frames of overlap → join on a frame where both encodes used the same window; half-frame shift + edit list keep A/V sync. |
 | `lib/embedder.js` | `makeWatermarkImage(W,H,identity,key,alpha,strength)` + `overlayToYuv420` — byte-identical to `core/fast_video.py` + `write_watermark_file`. |
 | `package.json` | `"type": "module"` so Node can import `lib/*.js` in the match tests. |
 
@@ -174,4 +179,6 @@ node tests\js\hls_check.js             # lib/hls.js parser cases
 python tests\test_phase4_pipeline.py   # full watermark pipeline on the test clip with the shipped wasm core + detect.py
 python tests\test_phase4_podcast.py    # same over the real 2 h podcast file (copy path at scale)
 python tests\test_switching.py         # camera -> screen share -> camera clip: per-piece modes, marks on both sides only
+python tests\test_audio_match.py       # Node vs Python: the audio embedder, sample for sample (10 cases)
+python tests\test_audio_pipeline.py    # audio mark end to end with the shipped wasm core: joins, A/V sync, video untouched, detect.py
 ```

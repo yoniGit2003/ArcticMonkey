@@ -41,7 +41,7 @@ def count(path):
 
 t0 = time.time()
 every = next((a for a in sys.argv[1:] if a.startswith("everyNth=")), "everyNth=20")
-r = run("node", ROOT / "tests" / "js" / "pipeline_cli.js", SRC, out, FP, every)
+r = run("node", ROOT / "tests" / "js" / "pipeline_cli.js", SRC, out, FP, every, "video=true")
 print("\n".join(l for l in r.stdout.splitlines() if not l.startswith("\r") and "%" not in l))
 print(f"pipeline: {time.time() - t0:.0f} s")
 
@@ -54,7 +54,8 @@ def report(flag, label, detail=""):
 sc, sd = count(SRC)
 oc, od = count(out)
 report(sc.get("video") == oc.get("video"), "video packets", f"{oc.get('video')} (source {sc.get('video')})")
-report(sc.get("audio") == oc.get("audio"), "audio packets", f"{oc.get('audio')} (source {sc.get('audio')})")
+# the audio is re-encoded with the audio mark: + the encoder's priming packet and the half-frame shift
+report(0 <= oc.get("audio", -9) - sc.get("audio", 0) <= 2, "audio packets", f"{oc.get('audio')} (source {sc.get('audio')})")
 report(abs(sd - od) < 0.5, "duration", f"{od:.2f} s (source {sd:.2f})")
 # decode the first 90 s (covers the watermarked piece and two copy boundaries) and a window in the middle
 for label, ss in (("decode 0-90 s", "0"), ("decode 60 min +60 s", "3600")):

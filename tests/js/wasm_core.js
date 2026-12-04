@@ -13,11 +13,15 @@ export async function loadCore() {
   const coreUrl = pathToFileURL(join(VENDOR_DIR, "ffmpeg-core.js")).href;
   const { default: createFFmpegCore } = await import(coreUrl);
   const logs = [];
-  const core = await createFFmpegCore({
-    // the same locateFile hack @ffmpeg/ffmpeg's worker uses: wasmURL encoded after '#'
-    mainScriptUrlOrBlob: join(VENDOR_DIR, "ffmpeg-core.js") + "#" + Buffer.from(JSON.stringify({ wasmURL: join(VENDOR_DIR, "ffmpeg-core.wasm"), workerURL: "" })).toString("base64"),
-  });
-  core.setLogger(({ message }) => { if (logs.length < 5000) logs.push(message); });
+  let core = null;
+  const start = async () => {
+    core = await createFFmpegCore({
+      // the same locateFile hack @ffmpeg/ffmpeg's worker uses: wasmURL encoded after '#'
+      mainScriptUrlOrBlob: join(VENDOR_DIR, "ffmpeg-core.js") + "#" + Buffer.from(JSON.stringify({ wasmURL: join(VENDOR_DIR, "ffmpeg-core.wasm"), workerURL: "" })).toString("base64"),
+    });
+    core.setLogger(({ message }) => { if (logs.length < 5000) logs.push(message); });
+  };
+  await start();
   const exec = (args) => {
     logs.length = 0;
     core.setTimeout(-1);
@@ -29,10 +33,12 @@ export async function loadCore() {
   const version = exec(["-version"]).logs[0] || "";
   // Runner-compatible adapter (what lib/pipeline.js expects)
   const ff = {
+    execs: 0,
     writeFile: async (n, d) => core.FS.writeFile(n, d),
     readFile: async (n) => core.FS.readFile(n),
     deleteFile: async (n) => core.FS.unlink(n),
-    exec: async (args) => { const r = exec(args); if (r.ret !== 0) throw new Error(`ffmpeg exited ${r.ret}:\n` + r.logs.filter((l) => /error|invalid|fail|not |unable/i.test(l)).slice(-10).join("\n")); return r.logs; },
+    exec: async (args) => { ff.execs++; const r = exec(args); if (r.ret !== 0) throw new Error(`ffmpeg exited ${r.ret}:\n` + r.logs.filter((l) => /error|invalid|fail|not |unable/i.test(l)).slice(-10).join("\n")); return r.logs; },
+    restart: async () => { await start(); ff.execs = 0; },     // like Runner.restart(): a fresh core
   };
-  return { exec, FS: core.FS, version, ff };
+  return { exec, get FS() { return core.FS; }, version, ff };
 }

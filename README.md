@@ -12,7 +12,7 @@ in every lecture it saves, so a leaked copy can be traced back to the account th
 | folder | what |
 |---|---|
 | `extension/` | Manifest V3 Chrome extension (ffmpeg.wasm, runs entirely in the browser). See `extension/README.md`. |
-| `core/` | Python reference implementation: embedder, perceptual masking, detector (`detect.py`), roster lookup for IT (`roster_lookup.py`). |
+| `core/` | Python reference implementation: audio mark (`audio_watermark.py`, the main one), video mark, detector for both (`detect.py`), roster lookup for IT (`roster_lookup.py`). |
 | `tests/` | Python/Node tests, including bit-exact JS-vs-Python checks and end-to-end runs through the shipped wasm core. |
 | `tools/ffmpeg-vendor/` | Pins and copies the ffmpeg.wasm build into `extension/vendor/`. |
 
